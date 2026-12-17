@@ -1,0 +1,6 @@
+naiveproxy_domains:
+  - proxy2.example.com
+naiveproxy_email: admin@example.com
+naiveproxy_users: "{{ vault_naiveproxy_users }}"
+# Optional: use your old site block(s) instead of generated ones.
+# naiveproxy_site_blocks: "{{ vault_naiveproxy_site_blocks }}"

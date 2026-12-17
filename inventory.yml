@@ -1,0 +1,10 @@
+all:
+  children:
+    naiveproxy:
+      hosts:
+        proxy01:
+          ansible_host: 192.0.2.10
+        proxy02:
+          ansible_host: 192.0.2.20
+      vars:
+        ansible_user: root

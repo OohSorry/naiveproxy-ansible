@@ -1,0 +1,41 @@
+[Unit]
+Description=NaiveProxy (Caddy forwardproxy)
+Documentation=https://github.com/klzgrad/naiveproxy
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+User={{ naiveproxy_user }}
+Group={{ naiveproxy_group }}
+Environment=HOME={{ naiveproxy_home }}
+Environment=XDG_DATA_HOME={{ naiveproxy_home }}/.local/share
+Environment=XDG_CONFIG_HOME={{ naiveproxy_home }}/.config
+WorkingDirectory={{ naiveproxy_home }}
+RuntimeDirectory=naiveproxy
+RuntimeDirectoryMode=0700
+ExecStart={{ naiveproxy_install_dir }}/current/caddy run --config {{ naiveproxy_config_dir }}/Caddyfile --adapter caddyfile
+ExecReload={{ naiveproxy_install_dir }}/current/caddy reload --address {{ naiveproxy_admin_address }} --config {{ naiveproxy_config_dir }}/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+LimitNOFILE=1048576
+UMask=0077
+
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+ReadWritePaths={{ naiveproxy_home }} /run/naiveproxy
+
+[Install]
+WantedBy=multi-user.target

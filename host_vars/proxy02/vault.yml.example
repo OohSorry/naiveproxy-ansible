@@ -1,0 +1,8 @@
+vault_naiveproxy_users:
+  - username: REPLACE_ME
+    password: REPLACE_ME
+# Optional: old Caddyfile site block(s), without the global { ... } block.
+# vault_naiveproxy_site_blocks: |
+#   :443, proxy.example.net {
+#       ...
+#   }

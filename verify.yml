@@ -1,0 +1,50 @@
+---
+- name: Verify public DNS, trusted TLS and website from controller after DNS cutover
+  hosts: naiveproxy
+  gather_facts: false
+  tasks:
+    - name: Require actual public IPv4 in inventory
+      ansible.builtin.assert:
+        that: ansible_host is match('^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$')
+        fail_msg: This verification expects an IPv4 address in ansible_host.
+
+    - name: Check controller DNS A records
+      ansible.builtin.command:
+        argv: [getent, ahostsv4, "{{ item }}"]
+      loop: "{{ naiveproxy_domains }}"
+      register: naiveproxy_dns
+      changed_when: false
+      delegate_to: localhost
+      become: false
+
+    - name: Require DNS to resolve to the new target only
+      ansible.builtin.assert:
+        that:
+          - (item.stdout_lines | map('regex_replace', '\s+.*$', '') | unique | list) == [ansible_host]
+        fail_msg: "DNS for {{ item.item }} does not resolve exclusively to {{ ansible_host }} (controller resolver)."
+      loop: "{{ naiveproxy_dns.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Test the actual new server with SNI and trusted certificate validation
+      ansible.builtin.command:
+        argv:
+          - curl
+          - --noproxy
+          - '*'
+          - --fail
+          - --silent
+          - --show-error
+          - --max-time
+          - '10'
+          - --resolve
+          - "{{ item }}:443:{{ ansible_host }}"
+          - "https://{{ item }}/"
+      loop: "{{ naiveproxy_domains }}"
+      register: naiveproxy_https
+      changed_when: false
+      until: naiveproxy_https.rc == 0 and 'Welcome to nginx!' in naiveproxy_https.stdout
+      retries: 5
+      delay: 10
+      delegate_to: localhost
+      become: false

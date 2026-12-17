@@ -1,0 +1,13 @@
+.venv/
+*.retry
+*.vault-pass
+.vault-pass
+host_vars/*/vault.yml
+backups/
+# Additional local secrets and backups
+*.pem
+*.key
+*.tar.gz
+*.zip
+.env
+__pycache__/

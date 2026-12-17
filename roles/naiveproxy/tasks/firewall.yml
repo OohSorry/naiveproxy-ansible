@@ -1,0 +1,21 @@
+---
+- name: Inspect UFW state (do not enable firewall automatically)
+  ansible.builtin.command: ufw status
+  environment:
+    LC_ALL: C
+  register: naiveproxy_ufw
+  changed_when: false
+
+- name: Require already active UFW
+  ansible.builtin.assert:
+    that: "'Status: active' in naiveproxy_ufw.stdout_lines"
+    fail_msg: UFW is not active. Configure firewall and SSH access separately.
+
+- name: Open proxy and ACME ports in existing UFW
+  ansible.builtin.command:
+    argv: [ufw, allow, "{{ item }}"]
+  environment:
+    LC_ALL: C
+  loop: [80/tcp, 443/tcp, 443/udp]
+  register: naiveproxy_ufw_rule
+  changed_when: "'Rule added' in naiveproxy_ufw_rule.stdout"

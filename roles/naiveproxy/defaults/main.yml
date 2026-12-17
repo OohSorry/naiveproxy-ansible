@@ -1,0 +1,23 @@
+---
+naiveproxy_version: v2.11.7-naive2
+naiveproxy_sha256: ""
+naiveproxy_asset: caddy-forwardproxy-naive.tar.xz
+naiveproxy_domains: []
+naiveproxy_email: ""
+naiveproxy_users: []
+naiveproxy_site_blocks: ""
+naiveproxy_manage_ufw: false
+naiveproxy_user: naiveproxy
+naiveproxy_group: naiveproxy
+naiveproxy_home: /var/lib/naiveproxy
+naiveproxy_config_dir: /etc/naiveproxy
+naiveproxy_webroot: /var/www/naiveproxy
+naiveproxy_install_dir: /opt/naiveproxy
+naiveproxy_admin_address: unix//run/naiveproxy/admin.sock
+# Host-wide TCP tuning is opt-in. Enable on dedicated VPS only.
+naiveproxy_network_tuning: false
+naiveproxy_sysctl:
+  net.core.default_qdisc: fq
+  net.ipv4.tcp_congestion_control: bbr
+  net.ipv4.tcp_wmem: "4096 131072 67108864"
+  net.ipv4.tcp_slow_start_after_idle: 0

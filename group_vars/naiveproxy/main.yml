@@ -1,0 +1,9 @@
+# Pinned upstream release. Change the version deliberately, never use latest.
+naiveproxy_version: v2.11.7-naive2
+# Optional independently verified SHA256 (64 hex characters).
+# If empty, read the asset digest from GitHub Releases API for this exact tag.
+naiveproxy_sha256: ""
+# Do not alter host firewall unless explicitly enabled (active UFW only).
+naiveproxy_manage_ufw: false
+# Enable only after reviewing the host-wide TCP settings in role defaults.
+naiveproxy_network_tuning: false

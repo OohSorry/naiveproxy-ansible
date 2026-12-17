@@ -1,0 +1,195 @@
+---
+- name: Verify supported platform and release inputs
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family == 'Debian'
+      - ansible_facts.architecture == 'x86_64'
+      - ansible_facts.service_mgr == 'systemd'
+      - naiveproxy_version is match('^v[0-9]+[.][0-9]+[.][0-9]+-naive[0-9]*$')
+      - naiveproxy_sha256 == '' or naiveproxy_sha256 is match('^[a-fA-F0-9]{64}$')
+      - not ansible_check_mode
+    fail_msg: Debian/Ubuntu amd64 + systemd required. Fresh deploy in --check is not supported.
+
+- name: Validate domains and ACME email
+  ansible.builtin.assert:
+    that:
+      - naiveproxy_domains is sequence and naiveproxy_domains is not string
+      - naiveproxy_domains | length > 0
+      - naiveproxy_domains | unique | length == naiveproxy_domains | length
+      - naiveproxy_email is match('^[^\s{}@]+@[^\s{}@]+[.][^\s{}@]+$')
+      - naiveproxy_email != 'admin@example.com'
+
+- name: Validate domain names
+  ansible.builtin.assert:
+    that:
+      - item is match('^(?=.{1,253}$)([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?[.])+[a-zA-Z]{2,63}$')
+      - not item.endswith('.example.com')
+      - item not in ['example.com', 'example.net', 'example.org']
+  loop: "{{ naiveproxy_domains }}"
+
+- name: Require unique authentication users for generated config
+  ansible.builtin.assert:
+    that:
+      - naiveproxy_users is sequence and naiveproxy_users is not string
+      - naiveproxy_users | length > 0
+      - naiveproxy_users | map(attribute='username') | unique | length == naiveproxy_users | length
+  when: not (naiveproxy_site_blocks | trim)
+  no_log: true
+
+- name: Validate authentication tokens (URL-unreserved characters)
+  ansible.builtin.assert:
+    that:
+      - item.username is string and item.password is string
+      - item.username is match('^[A-Za-z0-9._~-]+$')
+      - item.password is match('^[A-Za-z0-9._~-]+$')
+      - item.username != 'REPLACE_ME'
+      - item.password != 'REPLACE_ME'
+  loop: "{{ naiveproxy_users if not (naiveproxy_site_blocks | trim) else [] }}"
+  no_log: true
+
+- name: Install runtime and deployment dependencies
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - xz-utils
+      - acl
+      - curl
+      - iproute2
+      - sudo
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configure optional network performance profile
+  ansible.builtin.import_tasks: network.yml
+  when: naiveproxy_network_tuning | bool
+  tags:
+    - network
+
+- name: Inspect existing services
+  ansible.builtin.service_facts:
+
+- name: Inspect occupied TCP and UDP ports
+  ansible.builtin.command: ss -H -lntu
+  register: naiveproxy_listeners
+  changed_when: false
+
+- name: Refuse to take over another service's listeners
+  ansible.builtin.assert:
+    that:
+      - naiveproxy_listeners.stdout_lines | select('search', '\S+:(80|443)\s') | list | length == 0
+    fail_msg: Port 80 or 443 is already in use; inspect ss -lntup. Nothing will be stopped automatically.
+  when: (ansible_facts.services.get('naiveproxy.service', {}).get('state', '') != 'running')
+
+- name: Create service group
+  ansible.builtin.group:
+    name: "{{ naiveproxy_group }}"
+    system: true
+
+- name: Create unprivileged service account
+  ansible.builtin.user:
+    name: "{{ naiveproxy_user }}"
+    group: "{{ naiveproxy_group }}"
+    home: "{{ naiveproxy_home }}"
+    shell: /usr/sbin/nologin
+    system: true
+    create_home: false
+
+- name: Create directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+    state: directory
+  loop:
+    - {path: "{{ naiveproxy_home }}", owner: "{{ naiveproxy_user }}", group: "{{ naiveproxy_group }}", mode: '0700'}
+    - {path: "{{ naiveproxy_config_dir }}", owner: root, group: "{{ naiveproxy_group }}", mode: '0750'}
+    - {path: "{{ naiveproxy_webroot }}", owner: root, group: root, mode: '0755'}
+    - {path: "{{ naiveproxy_install_dir }}", owner: root, group: root, mode: '0755'}
+    - {path: "{{ naiveproxy_install_dir }}/releases", owner: root, group: root, mode: '0755'}
+    - {path: "{{ naiveproxy_install_dir }}/downloads", owner: root, group: root, mode: '0700'}
+
+- name: Install pinned release
+  ansible.builtin.import_tasks: release.yml
+
+- name: Manage existing UFW when explicitly requested
+  ansible.builtin.include_tasks: firewall.yml
+  when: naiveproxy_manage_ufw | bool
+
+- name: Deploy and validate configuration
+  ansible.builtin.import_tasks: config.yml
+
+- name: Point current symlink to validated release
+  ansible.builtin.file:
+    src: "{{ naiveproxy_release_dir }}"
+    dest: "{{ naiveproxy_install_dir }}/current"
+    state: link
+    owner: root
+    group: root
+  register: naiveproxy_binary_change
+
+- name: Install service unit
+  ansible.builtin.template:
+    src: naiveproxy.service.j2
+    dest: /etc/systemd/system/naiveproxy.service
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  register: naiveproxy_unit_change
+
+- name: Reload systemd and ensure service is started and enabled
+  ansible.builtin.systemd_service:
+    name: naiveproxy.service
+    daemon_reload: "{{ naiveproxy_unit_change.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if (naiveproxy_binary_change.changed or naiveproxy_unit_change.changed) else 'started' }}"
+
+- name: Apply config-only changes without process restart
+  when:
+    - naiveproxy_config_change.changed
+    - not naiveproxy_binary_change.changed
+    - not naiveproxy_unit_change.changed
+  block:
+    - name: Reload Caddy configuration
+      ansible.builtin.systemd_service:
+        name: naiveproxy.service
+        state: reloaded
+  rescue:
+    - name: Restore previous on-disk config if reload fails
+      ansible.builtin.copy:
+        src: "{{ naiveproxy_config_change.backup_file }}"
+        dest: "{{ naiveproxy_config_dir }}/Caddyfile"
+        remote_src: true
+        owner: root
+        group: "{{ naiveproxy_group }}"
+        mode: '0640'
+      when: naiveproxy_config_change.backup_file is defined
+      no_log: true
+      diff: false
+    - name: Stop rollout after failed reload
+      ansible.builtin.fail:
+        msg: Caddy reload failed. Previous on-disk config restored if a backup existed. Inspect journald before retrying.
+
+- name: Check that HTTPS TCP listener is reachable locally
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 443
+    timeout: 20
+
+- name: Verify service API via private socket (no config or credentials returned)
+  ansible.builtin.command:
+    argv:
+      - curl
+      - --fail
+      - --silent
+      - --show-error
+      - --max-time
+      - '5'
+      - --unix-socket
+      - "{{ naiveproxy_admin_address | regex_replace('^unix/', '') }}"
+      - --output
+      - /dev/null
+      - http://localhost/config/
+  changed_when: false

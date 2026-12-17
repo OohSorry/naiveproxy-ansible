@@ -1,0 +1,108 @@
+---
+- name: Read exact release metadata if SHA256 not pinned separately
+  ansible.builtin.uri:
+    url: "https://api.github.com/repos/klzgrad/forwardproxy/releases/tags/{{ naiveproxy_version }}"
+    headers:
+      Accept: application/vnd.github+json
+    return_content: true
+    timeout: 30
+  register: naiveproxy_release_metadata
+  when: naiveproxy_sha256 | length == 0
+  delegate_to: localhost
+  become: false
+
+- name: Find matching upstream asset
+  ansible.builtin.set_fact:
+    naiveproxy_matching_assets: "{{ naiveproxy_release_metadata.json.assets | selectattr('name', 'equalto', naiveproxy_asset) | list }}"
+  when: naiveproxy_sha256 | length == 0
+
+- name: Require asset with published SHA256 digest
+  ansible.builtin.assert:
+    that:
+      - naiveproxy_matching_assets | length == 1
+      - (naiveproxy_matching_assets[0].digest | default('', true)) is match('^sha256:[a-fA-F0-9]{64}$')
+    fail_msg: Cannot verify release asset. Set naiveproxy_sha256 to an independently verified digest.
+  when: naiveproxy_sha256 | length == 0
+
+- name: Resolve release digest
+  ansible.builtin.set_fact:
+    naiveproxy_digest: "{{ (naiveproxy_sha256 if (naiveproxy_sha256 | length > 0) else naiveproxy_matching_assets[0].digest.split(':')[1]) | lower }}"
+
+- name: Set immutable release paths
+  ansible.builtin.set_fact:
+    naiveproxy_release_dir: "{{ naiveproxy_install_dir }}/releases/{{ naiveproxy_version }}-{{ naiveproxy_digest[:12] }}"
+    naiveproxy_archive: "{{ naiveproxy_install_dir }}/downloads/{{ naiveproxy_version }}-{{ naiveproxy_digest[:12] }}.tar.xz"
+
+- name: Download archive with SHA256 verification
+  ansible.builtin.get_url:
+    url: "https://github.com/klzgrad/forwardproxy/releases/download/{{ naiveproxy_version }}/{{ naiveproxy_asset }}"
+    dest: "{{ naiveproxy_archive }}"
+    checksum: "sha256:{{ naiveproxy_digest }}"
+    owner: root
+    group: root
+    mode: '0600'
+    timeout: 60
+
+- name: Create immutable release directory
+  ansible.builtin.file:
+    path: "{{ naiveproxy_release_dir }}"
+    owner: root
+    group: root
+    mode: '0755'
+    state: directory
+
+- name: Check existing release binary
+  ansible.builtin.stat:
+    path: "{{ naiveproxy_release_dir }}/caddy"
+  register: naiveproxy_binary_stat
+
+- name: Extract release to a temporary directory
+  when: not naiveproxy_binary_stat.stat.exists
+  block:
+    - name: Allocate extraction directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: naiveproxy-
+      register: naiveproxy_extract
+
+    - name: Extract verified archive
+      ansible.builtin.unarchive:
+        src: "{{ naiveproxy_archive }}"
+        dest: "{{ naiveproxy_extract.path }}"
+        remote_src: true
+
+    - name: Locate Caddy executable (independent of archive top-level folder)
+      ansible.builtin.find:
+        paths: "{{ naiveproxy_extract.path }}"
+        patterns: caddy
+        recurse: true
+        file_type: file
+      register: naiveproxy_extracted_binaries
+
+    - name: Require exactly one binary
+      ansible.builtin.assert:
+        that: naiveproxy_extracted_binaries.matched == 1
+
+    - name: Install root-owned executable
+      ansible.builtin.copy:
+        src: "{{ naiveproxy_extracted_binaries.files[0].path }}"
+        dest: "{{ naiveproxy_release_dir }}/caddy"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0755'
+  always:
+    - name: Remove extraction directory
+      ansible.builtin.file:
+        path: "{{ naiveproxy_extract.path }}"
+        state: absent
+      when: naiveproxy_extract.path is defined
+
+- name: Confirm forwardproxy module is present
+  ansible.builtin.command:
+    argv:
+      - "{{ naiveproxy_release_dir }}/caddy"
+      - list-modules
+  register: naiveproxy_modules
+  changed_when: false
+  failed_when: naiveproxy_modules.rc != 0 or 'http.handlers.forward_proxy' not in naiveproxy_modules.stdout_lines

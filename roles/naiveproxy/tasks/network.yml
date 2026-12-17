@@ -1,0 +1,82 @@
+---
+- name: Require Linux systemd host for network tuning
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family == 'Debian'
+      - ansible_facts.service_mgr == 'systemd'
+      - not ansible_check_mode
+
+- name: Install kernel module management utilities
+  ansible.builtin.apt:
+    name: kmod
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Load BBR congestion control
+  ansible.builtin.command:
+    argv: [modprobe, tcp_bbr]
+  changed_when: false
+  when: naiveproxy_sysctl.get('net.ipv4.tcp_congestion_control') == 'bbr'
+
+- name: Load fair queueing discipline
+  ansible.builtin.command:
+    argv: [modprobe, sch_fq]
+  changed_when: false
+  when: naiveproxy_sysctl.get('net.core.default_qdisc') == 'fq'
+
+- name: Check available TCP congestion control algorithms
+  ansible.builtin.command:
+    argv: [sysctl, -n, net.ipv4.tcp_available_congestion_control]
+  register: naiveproxy_cc
+  changed_when: false
+
+- name: Require configured congestion control to be available
+  ansible.builtin.assert:
+    that:
+      - naiveproxy_sysctl['net.ipv4.tcp_congestion_control'] in naiveproxy_cc.stdout.split()
+    fail_msg: Configured TCP congestion control algorithm is unavailable on this kernel.
+  when: "'net.ipv4.tcp_congestion_control' in naiveproxy_sysctl"
+
+- name: Read current network parameters
+  ansible.builtin.command:
+    argv: [sysctl, -n, "{{ item.key }}"]
+  loop: "{{ naiveproxy_sysctl | dict2items }}"
+  register: naiveproxy_sysctl_current
+  changed_when: false
+
+- name: Apply changed network parameters
+  ansible.builtin.command:
+    argv:
+      - sysctl
+      - -w
+      - "{{ item.item.key }}={{ item.item.value }}"
+  loop: "{{ naiveproxy_sysctl_current.results }}"
+  when: item.stdout.split() != (item.item.value | string).split()
+
+- name: Persist selected kernel modules
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/naiveproxy.conf
+    content: |
+      # Managed by Ansible
+      {% if naiveproxy_sysctl.get('net.ipv4.tcp_congestion_control') == 'bbr' %}
+      tcp_bbr
+      {% endif %}
+      {% if naiveproxy_sysctl.get('net.core.default_qdisc') == 'fq' %}
+      sch_fq
+      {% endif %}
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Persist network tuning parameters
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-naiveproxy.conf
+    content: |
+      # Managed by Ansible
+      {% for key, value in naiveproxy_sysctl.items() %}
+      {{ key }} = {{ value }}
+      {% endfor %}
+    owner: root
+    group: root
+    mode: '0644'
