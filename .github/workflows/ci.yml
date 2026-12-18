@@ -1,0 +1,63 @@
+---
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install tools
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements-dev.txt
+      - name: Syntax and lint
+        run: |
+          source .venv/bin/activate
+          for file in playbook.yml verify.yml backup.yml harden.yml; do ansible-playbook "$file" --syntax-check; done
+          ansible-lint playbook.yml verify.yml backup.yml harden.yml roles/naiveproxy roles/host_security
+      - name: Unit tests
+        run: .venv/bin/python -m unittest discover -s tests -v
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Scan Git history
+        run: docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.3 git --redact --log-opts='--all' /repo
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install Ansible
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+      - name: Deploy, converge, repair and verify
+        run: |
+          source .venv/bin/activate
+          bash tests/integration.sh
+      - name: Stop test service
+        if: always()
+        run: sudo systemctl stop naiveproxy || true
+  host-security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install Ansible
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+      - name: Verify SSH baseline and Fail2ban lifecycle
+        run: |
+          source .venv/bin/activate
+          bash tests/host-security-integration.sh
