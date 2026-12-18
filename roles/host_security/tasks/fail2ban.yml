@@ -9,7 +9,10 @@
 
 - name: Validate Fail2ban allowlist IPs and CIDRs
   ansible.builtin.command:
-    argv: "{{ [ansible_playbook_python, '-c', 'import ipaddress,sys; [ipaddress.ip_network(x, strict=False) for x in sys.argv[1:]]'] + (hostvars[inventory_hostname].host_security_fail2ban_ignoreip | default([])) }}"
+    argv: >-
+      {{ [ansible_playbook_python, '-c',
+          'import ipaddress,sys; [ipaddress.ip_network(x, strict=False) for x in sys.argv[1:]]']
+         + (hostvars[inventory_hostname].host_security_fail2ban_ignoreip | default([])) }}
   delegate_to: localhost
   become: false
   changed_when: false

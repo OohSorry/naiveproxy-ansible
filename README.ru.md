@@ -51,7 +51,7 @@ ansible-playbook playbook.yml --limit proxy01 --ask-vault-pass
 ansible-playbook verify.yml --limit proxy01 --ask-vault-pass
 ```
 
-С контроллера проверяются DNS A/AAAA, доверенный TLS, статическая страница, HTTPS CONNECT для всех пользователей, отказ при неверных или отсутствующих credentials и запрет доступа к loopback. Тестовый ресурс по умолчанию — `https://example.com/`; для собственного ресурса используются `naiveproxy_verify_target` и `naiveproxy_verify_target_marker`. Для проверки только инфраструктуры установить `naiveproxy_verify_application: false`. Если IPv6 не используется, список ожидаемых AAAA должен быть пустым.
+С контроллера проверяются DNS A/AAAA, доверенный TLS, статическая страница, HTTPS CONNECT для всех пользователей, отказ при неверных или отсутствующих credentials и HTTP smoke-тест доступа к loopback. В CI ACL проверяется на работающем локальном TCP-сервисе; проверка с контроллера сама по себе не доказывает блокировку TCP-соединения. Тестовый ресурс по умолчанию — `https://example.com/`; для собственного ресурса используются `naiveproxy_verify_target` и `naiveproxy_verify_target_marker`. Для проверки только инфраструктуры установить `naiveproxy_verify_application: false`. Если IPv6 не используется, список ожидаемых AAAA должен быть пустым.
 
 Для проверки специфичных функций NaiveProxy, включая HTTP/3, необходим отдельный тест штатным клиентом. Curl проверяет стандартный HTTPS CONNECT.
 

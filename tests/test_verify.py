@@ -40,11 +40,33 @@ class VerifyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'CONNECT rejection'):
             verify.verify_http(self.config())
 
+    @patch.object(verify, 'curl_request')
+    def test_naive_redirect_and_early_connect(self, curl):
+        curl.side_effect = [(0, '000', '200', 'Welcome'), (0, '200', '200', 'Example'),
+                            (56, '308', '000', ''), (56, '308', '000', ''), (52, '200', '000', '')]
+        verify.verify_http(self.config())
+        self.assertEqual(curl.call_args.args[2], 'http://127.0.0.1:80/')
+
+    @patch.object(verify, 'curl_request')
+    def test_loopback_origin_response_fails(self, curl):
+        curl.side_effect = [(0, '000', '200', 'Welcome'), (0, '200', '200', 'Example'),
+                            (56, '308', '000', ''), (56, '407', '000', ''), (0, '200', '308', '')]
+        with self.assertRaisesRegex(ValueError, 'loopback CONNECT'):
+            verify.verify_http(self.config())
+
+    @patch.object(verify, 'curl_request')
+    def test_loopback_transport_failure_is_not_proof(self, curl):
+        curl.side_effect = [(0, '000', '200', 'Welcome'), (0, '200', '200', 'Example'),
+                            (56, '308', '000', ''), (56, '407', '000', ''), (7, '000', '000', '')]
+        with self.assertRaisesRegex(ValueError, 'loopback CONNECT'):
+            verify.verify_http(self.config())
+
     @patch.object(verify, 'run')
     def test_credentials_not_in_argv(self, run):
         run.return_value = subprocess.CompletedProcess([], 0, 'Example\n200 200', '')
         verify.curl_request('proxy.test', '192.0.2.10', 'https://example.com/', self.config()['users'][0], True)
         args, data = run.call_args.args
+        self.assertIn('--proxytunnel', args)
         self.assertNotIn('fixture-only', ' '.join(args))
         self.assertIn('fixture-only', data)
 

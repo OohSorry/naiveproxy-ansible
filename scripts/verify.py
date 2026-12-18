@@ -39,7 +39,7 @@ def curl_request(domain, address, url, credentials=None, proxy=False):
             "--write-out", "\n%{http_connect} %{http_code}"]
     data = None
     if proxy:
-        args += ["--proxy", f"https://{domain}:443"]
+        args += ["--proxytunnel", "--proxy", f"https://{domain}:443"]
         if credentials:
             user, password = credentials["username"], credentials["password"]
             if not TOKEN.fullmatch(user) or not TOKEN.fullmatch(password):
@@ -67,13 +67,15 @@ def verify_http(cfg, check_site=True):
                 if rc or connect != "200" or not status.startswith("2") or cfg["target_marker"] not in body:
                     raise ValueError("Authenticated proxy check failed")
             for user in (None, {"username": cfg["users"][0]["username"], "password": cfg["users"][0]["password"] + "-invalid"}):
-                _, connect, _, _ = curl_request(domain, address, cfg["target"], user, True)
-                if not connect.startswith("4"):
+                rc, connect, status, _ = curl_request(domain, address, cfg["target"], user, True)
+                if not rc or status != "000" or not (connect == "308" or connect.startswith("4")):
                     raise ValueError("Expected an explicit CONNECT rejection")
-            # Loopback CONNECT must be refused; no cloud metadata is contacted.
-            _, connect, _, _ = curl_request(domain, address, "https://127.0.0.1:443/", cfg["users"][0], True)
-            if not connect.startswith("4"):
-                raise ValueError("Expected an explicit loopback CONNECT rejection")
+            # Remote smoke check: the Naive fork may send CONNECT 200 before ACL/dial.
+            # Plain HTTP inside the tunnel avoids a false failure from a TLS name mismatch.
+            # CI separately proves that a live loopback listener accepts no connection.
+            rc, connect, status, _ = curl_request(domain, address, "http://127.0.0.1:80/", cfg["users"][0], True)
+            if not rc or status != "000" or not (connect == "200" or connect == "403"):
+                raise ValueError("Expected loopback CONNECT rejection or tunnel closure")
 
 
 def main():
