@@ -1,0 +1,12 @@
+# Managed by Ansible: host_security
+[sshd]
+enabled = true
+backend = systemd
+port = {{ host_security_ssh_port | default(ansible_port | default(22)) | int }}
+mode = normal
+banaction = nftables[type=multiport]
+action = %(action_)s
+maxretry = {{ host_security_fail2ban_maxretry | int }}
+findtime = {{ host_security_fail2ban_findtime | int }}
+bantime = {{ host_security_fail2ban_bantime | int }}
+ignoreip = {{ (['127.0.0.1/8', '::1'] + host_security_fail2ban_ignoreip) | unique | join(' ') }}

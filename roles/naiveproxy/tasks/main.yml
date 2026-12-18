@@ -6,7 +6,7 @@
       - ansible_facts.architecture == 'x86_64'
       - ansible_facts.service_mgr == 'systemd'
       - naiveproxy_version is match('^v[0-9]+[.][0-9]+[.][0-9]+-naive[0-9]*$')
-      - naiveproxy_sha256 == '' or naiveproxy_sha256 is match('^[a-fA-F0-9]{64}$')
+      - naiveproxy_sha256 is match('^[a-fA-F0-9]{64}$') or (naiveproxy_sha256 == '' and naiveproxy_allow_dynamic_digest | bool)
       - not ansible_check_mode
     fail_msg: Debian/Ubuntu amd64 + systemd required. Fresh deploy in --check is not supported.
 
@@ -144,12 +144,13 @@
     name: naiveproxy.service
     daemon_reload: "{{ naiveproxy_unit_change.changed }}"
     enabled: true
-    state: "{{ 'restarted' if (naiveproxy_binary_change.changed or naiveproxy_unit_change.changed) else 'started' }}"
+    state: "{{ 'restarted' if (naiveproxy_binary_change.changed or naiveproxy_executable_install.changed or naiveproxy_unit_change.changed) else 'started' }}"
 
 - name: Apply config-only changes without process restart
   when:
     - naiveproxy_config_change.changed
     - not naiveproxy_binary_change.changed
+    - not naiveproxy_executable_install.changed
     - not naiveproxy_unit_change.changed
   block:
     - name: Reload Caddy configuration

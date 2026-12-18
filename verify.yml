@@ -1,50 +1,51 @@
 ---
-- name: Verify public DNS, trusted TLS and website from controller after DNS cutover
+- name: Verify public endpoints from controller
   hosts: naiveproxy
   gather_facts: false
+  vars:
+    naiveproxy_verify_application: true
+    naiveproxy_verify_ipv4: ['{{ ansible_host }}']
+    naiveproxy_verify_ipv6: []
+    naiveproxy_verify_site_marker: Welcome to nginx!
+    naiveproxy_verify_target: https://example.com/
+    naiveproxy_verify_target_marker: Example Domain
   tasks:
-    - name: Require actual public IPv4 in inventory
-      ansible.builtin.assert:
-        that: ansible_host is match('^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$')
-        fail_msg: This verification expects an IPv4 address in ansible_host.
-
-    - name: Check controller DNS A records
+    - name: Check expected DNS records, trusted TLS and website
       ansible.builtin.command:
-        argv: [getent, ahostsv4, "{{ item }}"]
-      loop: "{{ naiveproxy_domains }}"
-      register: naiveproxy_dns
-      changed_when: false
+        argv: [python3, '{{ playbook_dir }}/scripts/verify.py']
+        stdin: >-
+          {{ {'domains': naiveproxy_domains,
+              'ipv4': naiveproxy_verify_ipv4,
+              'ipv6': naiveproxy_verify_ipv6,
+              'site_marker': naiveproxy_verify_site_marker,
+              'application': false} | to_json }}
       delegate_to: localhost
       become: false
+      changed_when: false
 
-    - name: Require DNS to resolve to the new target only
+    - name: Require credentials for application checks
       ansible.builtin.assert:
         that:
-          - (item.stdout_lines | map('regex_replace', '\s+.*$', '') | unique | list) == [ansible_host]
-        fail_msg: "DNS for {{ item.item }} does not resolve exclusively to {{ ansible_host }} (controller resolver)."
-      loop: "{{ naiveproxy_dns.results }}"
-      loop_control:
-        label: "{{ item.item }}"
+          - naiveproxy_users | default([]) | length > 0
+          - naiveproxy_verify_target is match('^https://')
+          - naiveproxy_verify_target_marker | length > 0
+      when: naiveproxy_verify_application | bool
+      no_log: true
 
-    - name: Test the actual new server with SNI and trusted certificate validation
+    - name: Verify HTTPS CONNECT authorization and loopback ACL
       ansible.builtin.command:
-        argv:
-          - curl
-          - --noproxy
-          - '*'
-          - --fail
-          - --silent
-          - --show-error
-          - --max-time
-          - '10'
-          - --resolve
-          - "{{ item }}:443:{{ ansible_host }}"
-          - "https://{{ item }}/"
-      loop: "{{ naiveproxy_domains }}"
-      register: naiveproxy_https
-      changed_when: false
-      until: naiveproxy_https.rc == 0 and 'Welcome to nginx!' in naiveproxy_https.stdout
-      retries: 5
-      delay: 10
+        argv: [python3, '{{ playbook_dir }}/scripts/verify.py']
+        stdin: >-
+          {{ {'phase': 'application',
+              'domains': naiveproxy_domains,
+              'ipv4': naiveproxy_verify_ipv4,
+              'ipv6': naiveproxy_verify_ipv6,
+              'application': true,
+              'users': naiveproxy_users,
+              'target': naiveproxy_verify_target,
+              'target_marker': naiveproxy_verify_target_marker} | to_json }}
       delegate_to: localhost
       become: false
+      changed_when: false
+      no_log: true
+      when: naiveproxy_verify_application | bool

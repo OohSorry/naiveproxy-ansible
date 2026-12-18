@@ -2,9 +2,11 @@
     admin {{ naiveproxy_admin_address }}
     persist_config off
     order forward_proxy before file_server
+{% if not (naiveproxy_log_http_errors | default(false) | bool) %}
     log {
         exclude http.log.error
     }
+{% endif %}
 }
 
 {% if naiveproxy_site_blocks | trim %}

@@ -1,0 +1,31 @@
+---
+all:
+  children:
+    naiveproxy:
+      hosts:
+        testhost:
+          ansible_host: 127.0.0.1
+          ansible_connection: local
+          naiveproxy_domains: [proxy.test]
+          naiveproxy_email: ops@example.test
+          naiveproxy_users:
+            - username: ci-fixture
+              password: test-fixture-not-a-secret
+          naiveproxy_site_blocks: |
+            :443, proxy.test {
+                tls internal
+                encode
+                forward_proxy {
+                    basic_auth ci-fixture test-fixture-not-a-secret
+                    hide_ip
+                    hide_via
+                    probe_resistance
+                    acl {
+                        deny 127.0.0.0/8 ::1/128
+                        allow all
+                    }
+                }
+                file_server {
+                    root /var/www/naiveproxy
+                }
+            }

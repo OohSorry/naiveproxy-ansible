@@ -1,0 +1,10 @@
+---
+host_security_manage_ssh: false
+host_security_manage_fail2ban: false
+host_security_ssh_service: ssh
+host_security_ssh_max_auth_tries: 4
+host_security_ssh_login_grace_time: 30
+host_security_fail2ban_maxretry: 5
+host_security_fail2ban_findtime: 600
+host_security_fail2ban_bantime: 3600
+host_security_fail2ban_ignoreip: []

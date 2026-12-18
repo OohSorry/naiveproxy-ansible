@@ -51,27 +51,23 @@
     mode: '0755'
     state: directory
 
-- name: Check existing release binary
-  ansible.builtin.stat:
-    path: "{{ naiveproxy_release_dir }}/caddy"
-  register: naiveproxy_binary_stat
-
-- name: Extract release to a temporary directory
-  when: not naiveproxy_binary_stat.stat.exists
+- name: Compare installed binary against verified archive
   block:
     - name: Allocate extraction directory
       ansible.builtin.tempfile:
         state: directory
         prefix: naiveproxy-
       register: naiveproxy_extract
+      changed_when: false
 
     - name: Extract verified archive
       ansible.builtin.unarchive:
         src: "{{ naiveproxy_archive }}"
         dest: "{{ naiveproxy_extract.path }}"
         remote_src: true
+      changed_when: false
 
-    - name: Locate Caddy executable (independent of archive top-level folder)
+    - name: Locate Caddy executable
       ansible.builtin.find:
         paths: "{{ naiveproxy_extract.path }}"
         patterns: caddy
@@ -83,7 +79,24 @@
       ansible.builtin.assert:
         that: naiveproxy_extracted_binaries.matched == 1
 
-    - name: Install root-owned executable
+    - name: Hash verified executable
+      ansible.builtin.stat:
+        path: "{{ naiveproxy_extracted_binaries.files[0].path }}"
+        checksum_algorithm: sha256
+      register: naiveproxy_expected_binary
+
+    - name: Inspect installed executable
+      ansible.builtin.stat:
+        path: "{{ naiveproxy_release_dir }}/caddy"
+        checksum_algorithm: sha256
+        follow: false
+      register: naiveproxy_installed_binary
+
+    - name: Reject unexpected executable file types
+      ansible.builtin.assert:
+        that: not naiveproxy_installed_binary.stat.exists or naiveproxy_installed_binary.stat.isreg | default(false)
+
+    - name: Install or restore root-owned executable
       ansible.builtin.copy:
         src: "{{ naiveproxy_extracted_binaries.files[0].path }}"
         dest: "{{ naiveproxy_release_dir }}/caddy"
@@ -91,18 +104,32 @@
         owner: root
         group: root
         mode: '0755'
+      register: naiveproxy_executable_install
+
+    - name: Verify installed executable SHA256
+      ansible.builtin.stat:
+        path: "{{ naiveproxy_release_dir }}/caddy"
+        checksum_algorithm: sha256
+      register: naiveproxy_final_binary
+
+    - name: Require executable to match verified archive
+      ansible.builtin.assert:
+        that: naiveproxy_final_binary.stat.checksum == naiveproxy_expected_binary.stat.checksum
   always:
     - name: Remove extraction directory
       ansible.builtin.file:
         path: "{{ naiveproxy_extract.path }}"
         state: absent
       when: naiveproxy_extract.path is defined
+      changed_when: false
 
 - name: Confirm forwardproxy module is present
   ansible.builtin.command:
     argv:
       - "{{ naiveproxy_release_dir }}/caddy"
       - list-modules
+  become: true
+  become_user: "{{ naiveproxy_user }}"
   register: naiveproxy_modules
   changed_when: false
   failed_when: naiveproxy_modules.rc != 0 or 'http.handlers.forward_proxy' not in naiveproxy_modules.stdout_lines

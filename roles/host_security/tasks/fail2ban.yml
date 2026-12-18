@@ -1,0 +1,124 @@
+---
+- name: Validate Fail2ban policy
+  ansible.builtin.assert:
+    that:
+      - (host_security_fail2ban_maxretry | int) in range(1, 101)
+      - host_security_fail2ban_findtime | int > 0
+      - host_security_fail2ban_bantime | int > 0
+      - host_security_fail2ban_ignoreip is sequence and host_security_fail2ban_ignoreip is not string
+
+- name: Validate Fail2ban allowlist IPs and CIDRs
+  ansible.builtin.command:
+    argv: "{{ [ansible_playbook_python, '-c', 'import ipaddress,sys; [ipaddress.ip_network(x, strict=False) for x in sys.argv[1:]]'] + (hostvars[inventory_hostname].host_security_fail2ban_ignoreip | default([])) }}"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+
+- name: Install Fail2ban and journal/nftables support without package autostart
+  ansible.builtin.apt:
+    name:
+      - fail2ban
+      - python3-systemd
+      - nftables
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    policy_rc_d: 101
+
+- name: Inspect managed Fail2ban jail
+  ansible.builtin.stat:
+    path: /etc/fail2ban/jail.d/99-naiveproxy-sshd.local
+  register: host_security_f2b_previous
+
+- name: Require a regular file or absent jail override
+  ansible.builtin.assert:
+    that: not host_security_f2b_previous.stat.exists or host_security_f2b_previous.stat.isreg
+
+- name: Read previous managed jail override
+  ansible.builtin.slurp:
+    src: /etc/fail2ban/jail.d/99-naiveproxy-sshd.local
+  register: host_security_f2b_old
+  when: host_security_f2b_previous.stat.exists
+
+- name: Install and validate SSH jail
+  block:
+    - name: Install SSH jail override
+      ansible.builtin.template:
+        src: sshd.local.j2
+        dest: /etc/fail2ban/jail.d/99-naiveproxy-sshd.local
+        owner: root
+        group: root
+        mode: '0644'
+      register: host_security_f2b_config
+
+    - name: Validate complete Fail2ban configuration
+      ansible.builtin.command: fail2ban-client -t
+      changed_when: false
+
+  rescue:
+    - name: Restore previous jail override
+      ansible.builtin.copy:
+        content: "{{ host_security_f2b_old.content | b64decode }}"
+        dest: /etc/fail2ban/jail.d/99-naiveproxy-sshd.local
+        owner: "{{ host_security_f2b_previous.stat.uid | string }}"
+        group: "{{ host_security_f2b_previous.stat.gid | string }}"
+        mode: "{{ host_security_f2b_previous.stat.mode }}"
+      when: host_security_f2b_previous.stat.exists
+
+    - name: Remove newly created jail override
+      ansible.builtin.file:
+        path: /etc/fail2ban/jail.d/99-naiveproxy-sshd.local
+        state: absent
+      when: not host_security_f2b_previous.stat.exists
+
+    - name: Stop rollout after failed jail validation
+      ansible.builtin.fail:
+        msg: Fail2ban configuration invalid; previous override restored. Service was not reloaded.
+
+- name: Enable and start Fail2ban
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    enabled: true
+    state: started
+
+- name: Wait for Fail2ban control socket
+  ansible.builtin.command: fail2ban-client ping
+  register: host_security_f2b_ping
+  changed_when: false
+  retries: 5
+  delay: 2
+  until: host_security_f2b_ping.rc == 0
+
+- name: Reload active Fail2ban after jail changes
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    state: reloaded
+  when: host_security_f2b_config.changed
+
+- name: Verify SSH jail is running
+  ansible.builtin.command: fail2ban-client status sshd
+  register: host_security_f2b_status
+  changed_when: false
+  retries: 5
+  delay: 2
+  until: host_security_f2b_status.rc == 0
+
+- name: Read effective SSH jail thresholds
+  ansible.builtin.command:
+    argv: [fail2ban-client, get, sshd, "{{ item.key }}"]
+  loop:
+    - {key: maxretry, value: "{{ host_security_fail2ban_maxretry }}"}
+    - {key: findtime, value: "{{ host_security_fail2ban_findtime }}"}
+    - {key: bantime, value: "{{ host_security_fail2ban_bantime }}"}
+  register: host_security_f2b_effective
+  changed_when: false
+  failed_when: >-
+    host_security_f2b_effective.rc != 0 or
+    (host_security_f2b_effective.stdout | trim) != (item.value | int | string)
+
+- name: Verify key-only SSH access after enabling Fail2ban
+  ansible.builtin.command:
+    argv: "{{ hostvars[inventory_hostname].host_security_probe_argv }}"
+  delegate_to: localhost
+  become: false
+  changed_when: false

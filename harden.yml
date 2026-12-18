@@ -1,0 +1,9 @@
+---
+- name: Apply optional host security baseline
+  hosts: naiveproxy
+  become: true
+  gather_facts: true
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - host_security

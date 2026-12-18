@@ -1,0 +1,115 @@
+---
+- name: Validate SSH hardening inputs
+  ansible.builtin.assert:
+    that:
+      - (host_security_ssh_max_auth_tries | int) in range(1, 11)
+      - (host_security_ssh_login_grace_time | int) in range(10, 121)
+
+- name: Check existing SSH configuration
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+
+- name: Inspect SSH drop-in directory
+  ansible.builtin.stat:
+    path: /etc/ssh/sshd_config.d
+  register: host_security_sshd_dir
+
+- name: Require existing SSH drop-in directory
+  ansible.builtin.assert:
+    that: host_security_sshd_dir.stat.isdir | default(false)
+
+- name: Inspect managed SSH drop-in
+  ansible.builtin.stat:
+    path: /etc/ssh/sshd_config.d/00-naiveproxy-hardening.conf
+  register: host_security_sshd_previous
+
+- name: Require a regular file or absent SSH drop-in
+  ansible.builtin.assert:
+    that: not host_security_sshd_previous.stat.exists or host_security_sshd_previous.stat.isreg
+
+- name: Read previous managed SSH drop-in
+  ansible.builtin.slurp:
+    src: /etc/ssh/sshd_config.d/00-naiveproxy-hardening.conf
+  register: host_security_sshd_old
+  when: host_security_sshd_previous.stat.exists
+
+- name: Apply and verify SSH policy
+  block:
+    - name: Install managed SSH drop-in
+      ansible.builtin.template:
+        src: sshd.conf.j2
+        dest: /etc/ssh/sshd_config.d/00-naiveproxy-hardening.conf
+        owner: root
+        group: root
+        mode: '0644'
+      register: host_security_sshd_config
+
+    - name: Validate complete SSH configuration
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+
+    - name: Read effective global SSH configuration
+      ansible.builtin.command: /usr/sbin/sshd -T
+      register: host_security_sshd_effective
+      changed_when: false
+
+    - name: Require effective authentication policy
+      ansible.builtin.assert:
+        that:
+          - "'pubkeyauthentication yes' in host_security_sshd_effective.stdout_lines"
+          - "'authenticationmethods publickey' in host_security_sshd_effective.stdout_lines"
+          - "'passwordauthentication no' in host_security_sshd_effective.stdout_lines"
+          - "'kbdinteractiveauthentication no' in host_security_sshd_effective.stdout_lines"
+          - "'permitemptypasswords no' in host_security_sshd_effective.stdout_lines"
+          - "'permitrootlogin prohibit-password' in host_security_sshd_effective.stdout_lines or 'permitrootlogin without-password' in host_security_sshd_effective.stdout_lines or 'permitrootlogin no' in host_security_sshd_effective.stdout_lines"
+          - "('maxauthtries ' ~ host_security_ssh_max_auth_tries) in host_security_sshd_effective.stdout_lines"
+          - "('logingracetime ' ~ host_security_ssh_login_grace_time) in host_security_sshd_effective.stdout_lines"
+          - "'loglevel VERBOSE' in host_security_sshd_effective.stdout_lines"
+        fail_msg: SSH drop-in is not effective; inspect Include ordering and existing settings.
+
+    - name: Reload SSH service when configuration changes
+      ansible.builtin.systemd_service:
+        name: "{{ host_security_ssh_service }}"
+        state: reloaded
+      when: host_security_sshd_config.changed
+
+    - name: Verify a new key-only login after SSH changes
+      ansible.builtin.command:
+        argv: "{{ hostvars[inventory_hostname].host_security_probe_argv }}"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: host_security_sshd_probe
+      retries: 3
+      delay: 2
+      until: host_security_sshd_probe.rc == 0
+
+  rescue:
+    - name: Restore previous SSH drop-in
+      ansible.builtin.copy:
+        content: "{{ host_security_sshd_old.content | b64decode }}"
+        dest: /etc/ssh/sshd_config.d/00-naiveproxy-hardening.conf
+        owner: "{{ host_security_sshd_previous.stat.uid | string }}"
+        group: "{{ host_security_sshd_previous.stat.gid | string }}"
+        mode: "{{ host_security_sshd_previous.stat.mode }}"
+      when: host_security_sshd_previous.stat.exists
+
+    - name: Remove newly created SSH drop-in
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/00-naiveproxy-hardening.conf
+        state: absent
+      when: not host_security_sshd_previous.stat.exists
+
+    - name: Validate restored SSH configuration
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+
+    - name: Reload restored SSH configuration
+      ansible.builtin.systemd_service:
+        name: "{{ host_security_ssh_service }}"
+        state: reloaded
+      when: host_security_sshd_config.changed | default(false)
+
+    - name: Stop rollout after failed SSH configuration
+      ansible.builtin.fail:
+        msg: SSH validation or reconnection failed; rollback attempted. Verify access from the provider console.

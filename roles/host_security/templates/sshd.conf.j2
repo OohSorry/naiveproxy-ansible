@@ -1,0 +1,10 @@
+# Managed by Ansible: host_security
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+PermitRootLogin prohibit-password
+MaxAuthTries {{ host_security_ssh_max_auth_tries | int }}
+LoginGraceTime {{ host_security_ssh_login_grace_time | int }}
+LogLevel VERBOSE

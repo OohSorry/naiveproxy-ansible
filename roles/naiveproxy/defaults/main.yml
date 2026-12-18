@@ -1,6 +1,8 @@
 ---
 naiveproxy_version: v2.11.7-naive2
-naiveproxy_sha256: ""
+naiveproxy_sha256: c273dc07dd79c5919f97639cbdcb559d40ce90475dbd8aac80641b0a8c8065ff
+naiveproxy_allow_dynamic_digest: false
+naiveproxy_log_http_errors: false
 naiveproxy_asset: caddy-forwardproxy-naive.tar.xz
 naiveproxy_domains: []
 naiveproxy_email: ""

@@ -7,50 +7,52 @@
     group: root
     mode: '0644'
 
-- name: Render restricted candidate config
-  ansible.builtin.template:
-    src: Caddyfile.j2
-    dest: "{{ naiveproxy_config_dir }}/.Caddyfile.candidate"
-    owner: root
-    group: "{{ naiveproxy_group }}"
-    mode: '0640'
-  changed_when: false
-  no_log: true
-  diff: false
+- name: Validate and promote candidate configuration
+  block:
+    - name: Render restricted candidate config
+      ansible.builtin.template:
+        src: Caddyfile.j2
+        dest: "{{ naiveproxy_config_dir }}/.Caddyfile.candidate"
+        owner: root
+        group: "{{ naiveproxy_group }}"
+        mode: '0640'
+      changed_when: false
+      no_log: true
+      diff: false
 
-- name: Validate candidate as the service user before changing live config
-  ansible.builtin.command:
-    argv:
-      - "{{ naiveproxy_release_dir }}/caddy"
-      - validate
-      - --config
-      - "{{ naiveproxy_config_dir }}/.Caddyfile.candidate"
-      - --adapter
-      - caddyfile
-  become: true
-  become_user: "{{ naiveproxy_user }}"
-  environment:
-    HOME: "{{ naiveproxy_home }}"
-    XDG_DATA_HOME: "{{ naiveproxy_home }}/.local/share"
-    XDG_CONFIG_HOME: "{{ naiveproxy_home }}/.config"
-  changed_when: false
-  no_log: true
+    - name: Validate candidate as the service user before changing live config
+      ansible.builtin.command:
+        argv:
+          - "{{ naiveproxy_release_dir }}/caddy"
+          - validate
+          - --config
+          - "{{ naiveproxy_config_dir }}/.Caddyfile.candidate"
+          - --adapter
+          - caddyfile
+      become: true
+      become_user: "{{ naiveproxy_user }}"
+      environment:
+        HOME: "{{ naiveproxy_home }}"
+        XDG_DATA_HOME: "{{ naiveproxy_home }}/.local/share"
+        XDG_CONFIG_HOME: "{{ naiveproxy_home }}/.config"
+      changed_when: false
+      no_log: true
 
-- name: Promote validated candidate and retain previous config on change
-  ansible.builtin.copy:
-    src: "{{ naiveproxy_config_dir }}/.Caddyfile.candidate"
-    dest: "{{ naiveproxy_config_dir }}/Caddyfile"
-    remote_src: true
-    owner: root
-    group: "{{ naiveproxy_group }}"
-    mode: '0640'
-    backup: true
-  register: naiveproxy_config_change
-  no_log: true
-  diff: false
-
-- name: Remove candidate
-  ansible.builtin.file:
-    path: "{{ naiveproxy_config_dir }}/.Caddyfile.candidate"
-    state: absent
-  changed_when: false
+    - name: Promote validated candidate and retain previous config on change
+      ansible.builtin.copy:
+        src: "{{ naiveproxy_config_dir }}/.Caddyfile.candidate"
+        dest: "{{ naiveproxy_config_dir }}/Caddyfile"
+        remote_src: true
+        owner: root
+        group: "{{ naiveproxy_group }}"
+        mode: '0640'
+        backup: true
+      register: naiveproxy_config_change
+      no_log: true
+      diff: false
+  always:
+    - name: Remove candidate
+      ansible.builtin.file:
+        path: "{{ naiveproxy_config_dir }}/.Caddyfile.candidate"
+        state: absent
+      changed_when: false
