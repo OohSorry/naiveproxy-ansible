@@ -1,2 +1,2 @@
 -r requirements.txt
-ansible-lint>=25,<27
+ansible-lint>=26.11.1,<27
