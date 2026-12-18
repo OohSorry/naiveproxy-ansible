@@ -40,4 +40,65 @@ reject() {
 # which may return a canonical-URI redirect rather than a proxy-auth error.
 reject 'No credentials' '^(308|401|403|404|405|407)$' https://example.com/
 reject 'Wrong credentials' '^(308|401|403|404|405|407)$' --proxy-user ci-fixture:wrong-fixture https://example.com/
-reject 'Loopback ACL' '^403$' --proxy-user ci-fixture:test-fixture-not-a-secret https://127.0.0.1:443/
+# The Naive fork can send 200 before the destination ACL/dial check.
+# Verify actual TCP acceptance on a controlled, live loopback HTTP server.
+python3 - "${proxy[@]}" <<'PY'
+import http.client
+import http.server
+import subprocess
+import sys
+import threading
+
+MARKER = b"loopback-ci-fixture"
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(MARKER)))
+        self.end_headers()
+        self.wfile.write(MARKER)
+
+class Sentinel(http.server.ThreadingHTTPServer):
+    accepted = 0
+
+    def get_request(self):
+        sock, addr = super().get_request()
+        self.accepted += 1
+        return sock, addr
+
+with Sentinel(("127.0.0.1", 0), Handler) as server:
+    port = server.server_port
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+
+    def direct_probe():
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            connection.request("GET", "/")
+            response = connection.getresponse()
+            if response.status != 200 or response.read() != MARKER:
+                raise SystemExit("Loopback sentinel is not healthy")
+        finally:
+            connection.close()
+
+    try:
+        direct_probe()
+        before = server.accepted
+        result = subprocess.run(
+            ["curl", *sys.argv[1:], "--proxytunnel", "--output", "/dev/null",
+             "--proxy-user", "ci-fixture:test-fixture-not-a-secret",
+             "--write-out", "%{http_connect} %{http_code}",
+             f"http://127.0.0.1:{port}/"],
+            text=True, capture_output=True, timeout=25, check=False,
+        )
+        print(f"Loopback ACL: curl={result.returncode} codes={result.stdout}")
+        direct_probe()
+        if server.accepted != before + 1:
+            raise SystemExit("Loopback ACL failed: proxy reached the sentinel")
+        if result.returncode == 0 or result.stdout not in ("200 000", "403 000"):
+            raise SystemExit("Unexpected loopback CONNECT result")
+        print("Loopback ACL: live sentinel received no proxied TCP connection")
+    finally:
+        server.shutdown()
+        worker.join()
+PY
