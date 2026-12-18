@@ -51,7 +51,7 @@ Point the domain's A/AAAA records to the new VPS. Caddy issues and renews certif
 ansible-playbook verify.yml --limit proxy01 --ask-vault-pass
 ```
 
-Verification runs from the controller: exact A/AAAA records, trusted TLS, website content, authenticated HTTPS CONNECT for every configured user, rejected unauthenticated/incorrect credentials, and rejected loopback access. By default the public test destination is `https://example.com/`; set `naiveproxy_verify_target` and `naiveproxy_verify_target_marker` to use your own HTTPS endpoint. Set `naiveproxy_verify_application: false` for infrastructure-only checks. The default IPv6 list is empty; stale AAAA records fail verification.
+Verification runs from the controller: exact A/AAAA records, trusted TLS, website content, authenticated HTTPS CONNECT for every configured user, rejected unauthenticated/incorrect credentials, and a loopback HTTP smoke check. CI verifies the ACL against a live loopback listener; the remote smoke check does not independently prove TCP-level rejection. By default the public test destination is `https://example.com/`; set `naiveproxy_verify_target` and `naiveproxy_verify_target_marker` to use your own HTTPS endpoint. Set `naiveproxy_verify_application: false` for infrastructure-only checks. The default IPv6 list is empty; stale AAAA records fail verification.
 
 Repeat for other hosts. A real NaiveProxy client is needed to validate padding, multiplexing and HTTP/3 behavior; the curl checks cover standard HTTPS CONNECT only.
 
