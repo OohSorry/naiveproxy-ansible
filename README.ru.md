@@ -1,5 +1,8 @@
 # NaiveProxy Ansible
 
+[![CI](https://github.com/OohSorry/naiveproxy-ansible/actions/workflows/ci.yml/badge.svg)](https://github.com/OohSorry/naiveproxy-ansible/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 [English](README.md)
 
 Ansible-роль для развёртывания [NaiveProxy](https://github.com/klzgrad/naiveproxy) на базе [Caddy forwardproxy](https://github.com/klzgrad/forwardproxy).
@@ -95,7 +98,7 @@ ansible-playbook harden.yml --limit proxy01 --ask-vault-pass
 ## Тестирование
 
 ```sh
-pip install 'ansible-lint>=25,<27'
+pip install -r requirements-dev.txt
 ansible-playbook playbook.yml --syntax-check
 ansible-playbook harden.yml --syntax-check
 ansible-lint playbook.yml verify.yml backup.yml harden.yml roles/naiveproxy roles/host_security
@@ -107,3 +110,9 @@ GitHub Actions содержит статические проверки, Gitleak
 Первичная установка в режиме `--check` не поддерживается. Результаты интеграционных проверок необходимо подтвердить успешным запуском CI.
 
 Отдельный CI job проверяет SSH baseline, повторный запуск и ban/unban тестового адреса в Fail2ban. Запускать только на временной GitHub-hosted VM.
+
+## Лицензия
+
+Код развёртывания и документация распространяются по [MIT License](LICENSE). Лицензии сторонних компонентов сохраняются.
+
+[Участие в разработке](CONTRIBUTING.md), [история изменений](CHANGELOG.md), [политика безопасности](SECURITY.md).

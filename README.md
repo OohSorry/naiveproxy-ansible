@@ -1,5 +1,8 @@
 # NaiveProxy Ansible
 
+[![CI](https://github.com/OohSorry/naiveproxy-ansible/actions/workflows/ci.yml/badge.svg)](https://github.com/OohSorry/naiveproxy-ansible/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 [Русская версия](README.ru.md)
 
 Deploy and operate [NaiveProxy](https://github.com/klzgrad/naiveproxy) using Ansible and the upstream [Caddy forwardproxy fork](https://github.com/klzgrad/forwardproxy).
@@ -95,7 +98,7 @@ Key-only SSH, existing root access retained, and an SSH-only journal/nftables ja
 ## Tests
 
 ```sh
-pip install 'ansible-lint>=25,<27'
+pip install -r requirements-dev.txt
 ansible-playbook playbook.yml --syntax-check
 ansible-playbook harden.yml --syntax-check
 ansible-lint playbook.yml verify.yml backup.yml harden.yml roles/naiveproxy roles/host_security
@@ -107,3 +110,9 @@ GitHub Actions defines static checks, Gitleaks history scanning and integration 
 Fresh deployment in `--check` mode is not supported. A successful CI run is required before treating the integration checks as verified.
 
 A separate CI job is defined for the SSH baseline, repeated deployment and Fail2ban ban/unban using a test address. Run only on a disposable GitHub-hosted VM.
+
+## License
+
+The deployment code and documentation are licensed under the [MIT License](LICENSE). Upstream dependencies retain their respective licenses.
+
+See [contributing](CONTRIBUTING.md), [changelog](CHANGELOG.md) and [security policy](SECURITY.md).
