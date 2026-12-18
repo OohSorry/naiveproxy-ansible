@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 - 2026-12-18
 
 ### Added
 - Reusable NaiveProxy deployment with per-host Vault credentials, systemd
@@ -20,9 +20,11 @@
 - Use system Python on the CI target so unprivileged Ansible tasks do not depend
   on the controller virtual environment.
 - Wrap SSH and Fail2ban expressions to comply with Ansible Lint.
+- Account for early CONNECT responses and probe-resistance redirects in verification.
+- Verify loopback ACL enforcement with a live local TCP listener in CI.
 
 ### Known limitations
-- Integration tests and full CI status must be verified before the first
-  stable release.
+- Controller-side loopback checks are smoke tests; CI provides TCP-level
+  verification against a live loopback listener.
 - Release rollback and network tuning recovery are manual.
 - Public ACME renewal and client-specific HTTP/3 behavior require separate tests.
