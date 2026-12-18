@@ -61,7 +61,10 @@
           - "'passwordauthentication no' in host_security_sshd_effective.stdout_lines"
           - "'kbdinteractiveauthentication no' in host_security_sshd_effective.stdout_lines"
           - "'permitemptypasswords no' in host_security_sshd_effective.stdout_lines"
-          - "'permitrootlogin prohibit-password' in host_security_sshd_effective.stdout_lines or 'permitrootlogin without-password' in host_security_sshd_effective.stdout_lines or 'permitrootlogin no' in host_security_sshd_effective.stdout_lines"
+          - >-
+            'permitrootlogin prohibit-password' in host_security_sshd_effective.stdout_lines
+            or 'permitrootlogin without-password' in host_security_sshd_effective.stdout_lines
+            or 'permitrootlogin no' in host_security_sshd_effective.stdout_lines
           - "('maxauthtries ' ~ host_security_ssh_max_auth_tries) in host_security_sshd_effective.stdout_lines"
           - "('logingracetime ' ~ host_security_ssh_login_grace_time) in host_security_sshd_effective.stdout_lines"
           - "'loglevel VERBOSE' in host_security_sshd_effective.stdout_lines"

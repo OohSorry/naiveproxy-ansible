@@ -16,6 +16,11 @@
 - Private admin API socket, restricted service privileges and destination ACLs.
 - SSH configuration validation and best-effort recovery before and after reload.
 
+### Fixed
+- Use system Python on the CI target so unprivileged Ansible tasks do not depend
+  on the controller virtual environment.
+- Wrap SSH and Fail2ban expressions to comply with Ansible Lint.
+
 ### Known limitations
 - Integration tests and full CI status must be verified before the first
   stable release.
